@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Devin on the Issue Queue — Jensen</title>
+  <meta name="description" content="Jensen Loke on how Success IT runs Devin end to end: a tester logs an issue, a dispatcher starts Devin, a reviewer tries to break the fix, people merge and test, and the knowledge base remembers.">
+  <style>
+    :root {
+      --ink: #060a14;
+      --text: #eef2f8;
+      --muted: #93a1b6;
+      --blue: #5b7cfa;
+      --sky: #4cc2ff;
+      --amber: #f2b84b;
+      --green: #4fd1a5;
+      --rose: #ff7a90;
+      --line: rgba(91, 124, 250, .28);
+      --shadow: 0 1.2cqw 4cqw rgba(0, 0, 0, .42);
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { background: #02050b; color: var(--text); font-family: "Helvetica Neue", "Segoe UI", Arial, sans-serif; }
+    button { font: inherit; }
+    a { color: inherit; }
+
+    .stage { width: 100vw; height: 100vh; display: grid; place-items: center;
+      background: radial-gradient(circle at 50% 120%, rgba(76,194,255,.14), transparent 42%), #02050b; }
+    .deck { position: relative; width: min(100vw, calc(100vh * 16 / 9)); height: min(100vh, calc(100vw * 9 / 16));
+      overflow: hidden; container-type: size; background: var(--ink); box-shadow: 0 0 7rem rgba(0,0,0,.8); }
+
+    .slide { position: absolute; inset: 0; display: none; padding: 4.2cqh 3.6cqw 5cqh; overflow: hidden;
+      background:
+        linear-gradient(115deg, rgba(255,255,255,.015), transparent 32%),
+        radial-gradient(circle at 91% 12%, rgba(76,194,255,.12), transparent 25%),
+        radial-gradient(circle at 8% 86%, rgba(91,124,250,.09), transparent 23%),
+        var(--ink); }
+    .slide.active { display: block; animation: enter .32s ease-out; }
+    .static .slide.active { animation: none; }
+    @keyframes enter { from { opacity: 0; transform: translateX(1.2%); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .slide.active { animation: none; } }
+    .slide::before { content: ""; position: absolute; inset: 1.8cqh 1.2cqw; pointer-events: none;
+      background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+      background-size: 4.8cqw 4.8cqw; opacity: .06;
+      mask-image: linear-gradient(to bottom, transparent, black 30%, black 70%, transparent); }
+
+    .topline { display: flex; align-items: center; justify-content: space-between; gap: 2cqw; height: 4.4cqh; margin-bottom: 2cqh;
+      border-bottom: 1px dashed rgba(91,124,250,.36); color: var(--muted);
+      font-size: .9cqw; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; }
+    .lockup { display: flex; align-items: center; gap: .85cqw; }
+    .badge { padding: .42cqh .65cqw; border: 1px solid var(--sky); color: var(--sky); letter-spacing: .18em; line-height: 1; }
+    .slide-no { color: var(--amber); }
+
+    h1, h2, h3, p { margin: 0; }
+    h1, h2 { font-stretch: condensed; font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }
+    h1 { font-size: 5.6cqw; line-height: .92; }
+    h2 { font-size: 2.6cqw; line-height: .95; }
+    .eyebrow { color: var(--sky); font-size: .9cqw; font-weight: 800; letter-spacing: .26em; text-transform: uppercase; }
+    .muted { color: var(--muted); }
+    .amber { color: var(--amber); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+    .panel { position: relative; border: 1px solid rgba(255,255,255,.13);
+      background: linear-gradient(145deg, rgba(16,27,48,.92), rgba(6,10,20,.88)); box-shadow: var(--shadow); }
+
+    .footer-rule { position: absolute; left: 3.6cqw; right: 3.6cqw; bottom: 1.8cqh; display: flex; justify-content: space-between;
+      color: rgba(255,255,255,.42); font-size: .6cqw; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
+
+    /* ---------- 01 Cover ---------- */
+    .cover-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 3cqw; height: 78cqh; align-items: center; }
+    .cover h1 .hot { background: linear-gradient(90deg, var(--sky), var(--blue)); color: transparent; background-clip: text; -webkit-background-clip: text; }
+    .cover-sub { margin-top: 3cqh; max-width: 46cqw; color: #d6dcea; font-size: 1.4cqw; line-height: 1.4; }
+    .speaker { margin-top: 5cqh; display: flex; flex-direction: column; gap: .9cqh; }
+    .speaker strong { font-size: 1.5cqw; letter-spacing: .14em; text-transform: uppercase; }
+    .speaker span { color: var(--muted); font-size: 1.05cqw; letter-spacing: .08em; }
+    .speaker .role { color: var(--amber); font-weight: 800; letter-spacing: .2em; text-transform: uppercase; font-size: .95cqw; }
+    .qr-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 2cqw; }
+    .qr-card { display: flex; flex-direction: column; align-items: center; padding: 3cqh 1.4cqw 2.6cqh; text-align: center; text-decoration: none; }
+    .qr-card img { display: block; width: 14cqw; height: 14cqw; padding: .8cqw; background: #fff; box-shadow: .5cqw .7cqh 0 rgba(91,124,250,.45); }
+    .qr-card .eyebrow { margin-top: 2.6cqh; font-size: .78cqw; }
+    .qr-card strong { display: block; margin-top: 1cqh; font-size: 1.45cqw; }
+    .qr-card span { display: block; margin-top: .6cqh; color: var(--muted); font-size: .85cqw; }
+
+    /* ---------- 02 Workflow ---------- */
+    .wf-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 2cqw; margin-bottom: 1.6cqh; }
+    .stats { display: flex; gap: .6cqw; }
+    .stat { padding: .7cqh .8cqw; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.03); min-width: 6.2cqw; }
+    .stat b { display: block; font-size: 1.6cqw; line-height: 1; color: var(--sky); }
+    .stat span { display: block; margin-top: .4cqh; font-size: .56cqw; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+    .wf { display: grid; grid-template-columns: 11.5cqw 1fr 15cqw; gap: 1cqw; height: 69cqh; }
+    .wf > * { min-height: 0; }
+
+    .rail { display: flex; flex-direction: column; gap: .8cqh; }
+    .rail .panel { padding: 1cqh .8cqw; }
+    .rail h4, .side h4 { margin: 0 0 .6cqh; font-size: .7cqw; letter-spacing: .18em; text-transform: uppercase; color: var(--sky); }
+    .rail p, .side p, .rail li, .side li { font-size: .74cqw; line-height: 1.35; color: #cfd6e4; }
+    .rail ul, .side ul { margin: 0; padding-left: 1cqw; }
+    .who { display: flex; align-items: center; gap: .5cqw; margin-top: .5cqh; font-size: .76cqw; }
+    .dot { width: .7cqw; height: .7cqw; border-radius: 50%; background: var(--amber); flex: none; }
+
+    .flow { position: relative; display: grid; grid-template-rows: 1fr auto 1fr auto; gap: 1cqh; }
+    .gapnotes { display: flex; justify-content: space-between; gap: 1cqw; }
+    .row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.6cqw; position: relative; }
+    .row.back { direction: rtl; }
+    .row.back > * { direction: ltr; }
+    .step { position: relative; padding: 1cqh .7cqw .9cqh; display: flex; flex-direction: column; gap: .5cqh; }
+    .step .n { display: inline-flex; align-items: center; justify-content: center; width: 1.6cqw; height: 1.6cqw; border-radius: 50%;
+      background: var(--blue); color: #fff; font-size: .72cqw; font-weight: 800; }
+    .step h3 { font-size: 1.05cqw; letter-spacing: .04em; text-transform: uppercase; line-height: 1.1; }
+    .step .tool { font-size: .62cqw; color: var(--sky); letter-spacing: .1em; text-transform: uppercase; font-weight: 700; }
+    .step ul { margin: 0; padding-left: .9cqw; }
+    .step li { font-size: .78cqw; line-height: 1.36; color: #cfd6e4; }
+    .step.human { border-color: rgba(242,184,75,.7); box-shadow: 0 0 2.2cqw rgba(242,184,75,.14), var(--shadow); }
+    .step.human .n { background: var(--amber); color: #1a1205; }
+    .step.human .tool { color: var(--amber); }
+    .row .step:not(:last-child)::after { content: "→"; position: absolute; right: -1.35cqw; top: 42%; color: var(--sky); font-size: 1.1cqw; font-weight: 800; }
+    .row.back .step:not(:last-child)::after { content: "←"; left: -1.35cqw; right: auto; }
+    .turn { position: absolute; right: -1.1cqw; top: 45%; color: var(--sky); font-size: 1.1cqw; font-weight: 800; }
+    .loopnote { font-size: .66cqw; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: .3cqh .5cqw; border: 1px dashed; background: var(--ink); }
+    .loopnote.fail { color: var(--rose); border-color: var(--rose); }
+    .loopnote.ask { color: var(--amber); border-color: var(--amber); }
+
+    .brain { padding: 1cqh 1cqw; display: grid; grid-template-columns: 9cqw 1fr 1fr 1fr; gap: 1cqw; align-items: start; border-left: .3cqw solid var(--green); }
+    .brain .t { font-size: .8cqw; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--green); }
+    .brain p { font-size: .72cqw; line-height: 1.35; color: #cfd6e4; }
+    .brain b { color: #fff; }
+
+    .side { display: flex; flex-direction: column; gap: .8cqh; }
+    .side .panel { padding: 1cqh .8cqw; }
+    .chips { display: flex; flex-wrap: wrap; gap: .35cqw; }
+    .chip { display: inline-block; padding: .25cqh .4cqw; font-size: .62cqw; font-family: ui-monospace, Menlo, monospace; border: 1px solid rgba(255,255,255,.18); color: #dfe5f0; white-space: nowrap; }
+    .chip.p { border-color: var(--amber); color: var(--amber); }
+    .chip.d { border-color: var(--sky); color: var(--sky); }
+    .links a { display: block; font-size: .74cqw; line-height: 1.6; text-decoration: none; color: var(--sky); }
+    .links a:hover { text-decoration: underline; }
+    .links small { color: var(--muted); font-size: .54cqw; }
+
+    /* ---------- 03 Built ---------- */
+    .built-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 2cqw; margin-bottom: 1.6cqh; }
+    .legend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5cqh 1.1cqw; max-width: 40cqw; font-size: .62cqw; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+    .legend span { display: inline-flex; align-items: center; gap: .35cqw; }
+    .legend img { width: 1.1cqw; height: 1.1cqw; object-fit: contain; }
+    .cols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2cqw; height: 71cqh; }
+    .col { display: grid; grid-template-rows: auto repeat(5, 1fr); gap: .8cqh; min-height: 0; }
+    .col-head { display: flex; gap: .8cqw; align-items: center; padding: .4cqh 0 .9cqh; border-bottom: 2px solid var(--blue); }
+    .col-n { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 2.2cqw; height: 2.2cqw; border-radius: 50%; background: var(--blue); color: #fff; font-weight: 800; font-size: 1.05cqw; }
+    .col-head h3 { font-size: 1.25cqw; letter-spacing: .04em; text-transform: uppercase; line-height: 1.05; }
+    .col-head p { margin-top: .3cqh; font-size: .74cqw; color: var(--amber); }
+    .tile { display: grid; grid-template-columns: 2.4cqw 1fr; gap: .8cqw; align-items: start; padding: 1cqh .8cqw; min-height: 0; }
+    .tile .logo { width: 2.4cqw; height: 2.4cqw; object-fit: contain; margin-top: .2cqh; }
+    .tile h4 { margin: 0; font-size: .98cqw; letter-spacing: .02em; text-transform: uppercase; line-height: 1.1; }
+    .tile .what { margin-top: .4cqh; font-size: .74cqw; line-height: 1.32; color: #d7deea; }
+    .tile .why { margin-top: .35cqh; font-size: .7cqw; line-height: 1.3; color: var(--amber); }
+    .tile .why::before { content: "Why · "; font-weight: 800; }
+
+    /* ---------- 04 FAQ ---------- */
+    .faq { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1cqw; margin-top: 1.8cqh; height: 66cqh; }
+    .qa { padding: 1.4cqh 1cqw; }
+    .qa h3 { font-size: 1.3cqw; line-height: 1.2; color: #fff; margin-bottom: .8cqh; }
+    .qa h3::before { content: "Q · "; color: var(--sky); }
+    .qa p { font-size: 1.02cqw; line-height: 1.42; color: #cfd6e4; }
+    .qa p + p { margin-top: .6cqh; }
+    .faq-foot { position: absolute; right: 3.6cqw; top: 9cqh; display: flex; gap: 1cqw; align-items: center; }
+    .faq-foot img { width: 5.2cqw; height: 5.2cqw; padding: .3cqw; background: #fff; }
+    .faq-foot span { font-size: .6cqw; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; text-align: right; }
+
+
+    /* ---------- Animation ---------- */
+    .flow > .row, .flow > .gapnotes, .flow > .brain { position: relative; z-index: 1; }
+    .flow-svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; overflow: visible; }
+    .flow-svg .track { fill: none; stroke: rgba(76,194,255,.55); stroke-width: 3; stroke-dasharray: 6 8; animation: march 1.2s linear infinite; }
+    .flow-svg .track.fail { stroke: rgba(255,122,144,.45); }
+    @keyframes march { to { stroke-dashoffset: -28; } }
+    .step { transition: border-color .25s, box-shadow .25s, background .25s; }
+    .step.lit { border-color: var(--sky); box-shadow: 0 0 2.6cqw rgba(76,194,255,.35), var(--shadow); background: linear-gradient(145deg, rgba(24,44,78,.96), rgba(8,14,28,.92)); }
+    .step.human.lit { border-color: var(--amber); box-shadow: 0 0 3cqw rgba(242,184,75,.4), var(--shadow); }
+    .step.failhit { border-color: var(--rose) !important; box-shadow: 0 0 3cqw rgba(255,122,144,.45), var(--shadow) !important; }
+    .step[data-step="2"] .n { position: relative; }
+    .step[data-step="2"] .n::after { content: ""; position: absolute; inset: -.2cqw; border-radius: 50%; border: 2px solid var(--sky); opacity: 0; }
+    .anim .step[data-step="2"] .n::after { animation: tick 3s ease-out infinite; }
+    @keyframes tick { 0% { transform: scale(1); opacity: .9; } 70% { transform: scale(2.4); opacity: 0; } 100% { opacity: 0; } }
+    .chip { transition: background .25s, color .25s, box-shadow .25s; }
+    .chip.on { background: var(--sky); color: #04111f; border-color: var(--sky); box-shadow: 0 0 1.2cqw rgba(76,194,255,.55); }
+    .chip.p.on { background: var(--amber); border-color: var(--amber); }
+    .chip.bad.on { background: var(--rose); border-color: var(--rose); color: #22060c; box-shadow: 0 0 1.2cqw rgba(255,122,144,.55); }
+    .brain { transition: box-shadow .3s, border-color .3s; }
+    .brain.pulse { box-shadow: 0 0 3cqw rgba(79,209,165,.35), var(--shadow); border-color: rgba(79,209,165,.7); }
+    .brain .live { display: block; margin-top: .6cqh; font-size: .6cqw; letter-spacing: .1em; text-transform: uppercase; color: var(--green); min-height: 1em; font-family: ui-monospace, Menlo, monospace; }
+    .who .dot { transition: box-shadow .25s, transform .25s; }
+    .who.on .dot { transform: scale(1.5); box-shadow: 0 0 1cqw var(--amber); }
+    @keyframes rise { from { opacity: 0; transform: translateY(1.4cqh); } to { opacity: 1; transform: none; } }
+    .anim .slide.active .step { animation: rise .45s ease-out both; animation-delay: calc(var(--d, 0) * 70ms + 150ms); }
+    .anim .slide.active .tile { animation: rise .45s ease-out both; animation-delay: calc(var(--d, 0) * 45ms + 120ms); }
+    .anim .slide.active .qa { animation: rise .45s ease-out both; animation-delay: calc(var(--d, 0) * 60ms + 120ms); }
+    .static .slide.active .step, .static .slide.active .tile, .static .slide.active .qa { animation: none; }
+
+    /* Controls */
+    .controls { position: fixed; z-index: 50; left: 50%; bottom: 1.2rem; transform: translateX(-50%); display: flex; gap: .45rem; align-items: center;
+      padding: .45rem .65rem; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: rgba(4,6,14,.82); backdrop-filter: blur(12px);
+      opacity: 0; transition: opacity .2s; }
+    body:hover .controls, .controls:focus-within { opacity: 1; }
+    .controls button { width: 2rem; height: 2rem; border: 0; border-radius: 50%; color: white; background: rgba(255,255,255,.08); cursor: pointer; }
+    .controls button:hover { background: var(--blue); }
+    .counter { min-width: 4.2rem; text-align: center; color: var(--muted); font: .76rem ui-monospace, monospace; }
+    .progress { position: fixed; z-index: 60; left: 0; bottom: 0; width: 0; height: 3px; background: linear-gradient(90deg, var(--blue), var(--sky)); transition: width .25s; }
+
+    @media print {
+      @page { size: 16in 9in; margin: 0; }
+      html, body { width: auto; height: auto; overflow: visible; background: white; }
+      .stage, .deck { display: block; width: 16in; height: auto; overflow: visible; box-shadow: none; container-type: normal; }
+      .slide, .slide.active { position: relative; display: block; width: 16in; height: 9in; break-after: page; animation: none; }
+      .controls, .progress { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="stage">
+    <div class="deck" id="deck" aria-live="polite">
+
+      <!-- 01 — Intro -->
+      <section class="slide cover active" data-title="Devin on the Issue Queue">
+        <div class="topline"><div class="lockup"><span class="badge">Devin</span><span>An AI engineer on a real issue queue</span></div><span class="slide-no">01</span></div>
+        <div class="cover-grid">
+          <div>
+            <div class="eyebrow">How Success IT runs Devin end to end</div>
+            <h1 style="margin-top:2cqh">From a tester's<br>message to a<br><span class="hot">merged fix.</span></h1>
+            <p class="cover-sub">A tester logs an issue in plain words. Devin builds the fix, a second Devin tries to break it, people merge and test, and the knowledge base remembers.</p>
+            <div class="speaker">
+              <strong>Jensen Loke</strong>
+              <span class="role">Devin Ambassador</span>
+              <span>Success IT · Singapore</span>
+            </div>
+          </div>
+          <div class="qr-pair">
+            <a class="qr-card panel" href="https://x.com/jensenloke" target="_blank" rel="noopener">
+              <img src="public-assets/qr-x.svg" alt="QR code for Jensen Loke on X, x.com/jensenloke">
+              <div class="eyebrow">X · Twitter</div>
+              <strong>@jensenloke</strong>
+              <span>x.com/jensenloke</span>
+            </a>
+            <a class="qr-card panel" href="https://www.linkedin.com/in/jensenloke/" target="_blank" rel="noopener">
+              <img src="public-assets/qr-linkedin.svg" alt="QR code for Jensen Loke on LinkedIn, linkedin.com/in/jensenloke">
+              <div class="eyebrow">LinkedIn</div>
+              <strong>Jensen Loke</strong>
+              <span>linkedin.com/in/jensenloke</span>
+            </a>
+          </div>
+        </div>
+        <div class="footer-rule"><span>Devin on the issue queue · December 2026</span><span>01 / 04</span></div>
+      </section>
+
+      <!-- 02 — Workflow -->
+      <section class="slide" data-title="The automation workflow">
+        <div class="topline"><div class="lockup"><span class="badge">01</span><span>The loop, end to end</span></div><span class="slide-no">02</span></div>
+        <div class="wf-head">
+          <div><div class="eyebrow">Current automation workflow</div><h2 style="margin-top:.8cqh">Issue in. Tested fix out.</h2></div>
+          <div class="stats" aria-label="Devin throughput">
+            <div class="stat"><b data-count="3" data-suffix="">3</b><span>Products live</span></div>
+            <div class="stat"><b data-count="556" data-suffix="">556</b><span>Devin PRs</span></div>
+            <div class="stat"><b data-count="544" data-suffix="">544</b><span>Merged</span></div>
+            <div class="stat"><b data-count="274" data-suffix="">274</b><span>Issues worked</span></div>
+            <div class="stat"><b data-count="1600" data-suffix="+">1,600+</b><span>Sessions*</span></div>
+          </div>
+        </div>
+
+        <div class="wf">
+          <!-- Left rail: inputs + people -->
+          <div class="rail">
+            <div class="panel">
+              <h4>Where work comes in</h4>
+              <ul>
+                <li><b>GitHub issue</b> in plain words, pictures circled</li>
+                <li><b>Teams</b>: <span class="mono">@Expat Ops open an issue: …</span></li>
+                <li>Replies from Teams: <span class="mono">#257: 1A 2B</span></li>
+                <li>PDFs, sheets, pasted images → session attachments</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h4>People appear 3 times</h4>
+              <div class="who"><span class="dot"></span>Answer questions</div>
+              <div class="who"><span class="dot"></span>Merge the PR</div>
+              <div class="who"><span class="dot"></span>Test on dev, say "works"</div>
+              <p style="margin-top:.8cqh" class="muted">Devin never merges. No production. Dev only.</p>
+            </div>
+            <div class="panel">
+              <h4>Teams, every day</h4>
+              <ul>
+                <li>A card per hand-off, to the right person</li>
+                <li>09:00 + 14:00 status, 18:00 end of day</li>
+                <li>Nudges: waiting &gt;2 days to test, &gt;1 day to merge</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <h4>Session limits</h4>
+              <ul>
+                <li>≤5 issue sessions at once, all products</li>
+                <li>2 slots kept for reviewers</li>
+                <li>Idle product gets the next free slot</li>
+                <li>Out of credit → pause + one card</li>
+              </ul>
+            </div>
+          </div>
+
+          <!-- Centre: the loop -->
+          <div class="flow">
+            <div class="row">
+              <div class="step panel" data-step="1">
+                <span class="n">1</span><span class="tool">GitHub · Teams</span><h3>Report</h3>
+                <ul><li>Tester files the problem</li><li>Screenshots, circled</li><li>Label <span class="mono">agent:devin</span></li></ul>
+              </div>
+              <div class="step panel" data-step="2">
+                <span class="n">2</span><span class="tool">Azure Function · 15 min</span><h3>Dispatcher tick</h3>
+                <ul><li>Reads open issues</li><li>New issue · reply · merged · conflict</li><li>Ledger: each trigger fires once</li><li>Starts session via Devin API</li></ul>
+              </div>
+              <div class="step panel" data-step="3">
+                <span class="n">3</span><span class="tool">Devin builder</span><h3>Orient</h3>
+                <ul><li>Reads playbook + test env (pins revisions)</li><li>Resumes from RESUME block</li><li>Posts <b>PICTURES</b>: what it saw</li></ul>
+              </div>
+              <div class="step panel human" data-step="4">
+                <span class="n">4</span><span class="tool">Person decides</span><h3>Clarify</h3>
+                <ul><li><b>QUESTION</b>: ≤5, lettered options</li><li>Answer "1A 2A 3B 4A"</li><li><b>NEEDS A DECISION</b> / <b>NEEDS JENSEN</b></li></ul>
+              </div>
+              <div class="step panel" data-step="5">
+                <span class="n">5</span><span class="tool">Devin builder</span><h3>Fix</h3>
+                <ul><li>CodeGraph: who else uses this?</li><li>Regression spec first: fails on old code</li><li>DB: backup + forward/reverse scripts</li><li>Mutation checks: break it, spec must fail</li><li>Login lease → screenshots</li></ul>
+                <span class="turn">↓</span>
+              </div>
+            </div>
+            <div class="gapnotes">
+              <span class="loopnote ask">↺ any reply → new session · reply mid-work → forwarded live</span>
+              <span class="loopnote fail">↺ "broken" → test failed in dev → back to 5</span>
+            </div>
+            <div class="row back">
+              <div class="step panel" data-step="6">
+                <span class="n">6</span><span class="tool">Reviewer #1 · child session</span><h3>Try to break it</h3>
+                <ul><li>Breaks the fix on purpose</li><li>Tests must catch every break</li><li>FIX FIRST · PASS WITH GAPS · PASS</li><li>Low risk 1 round · high risk ≤2</li></ul>
+              </div>
+              <div class="step panel" data-step="7">
+                <span class="n">7</span><span class="tool">GitHub</span><h3>PR ready</h3>
+                <ul><li>Pre-push: <b>2,976</b> front-end checks + <b>48</b> gating lints</li><li>Reviewer #2: <b>Devin Review</b> scans the PR; findings get fixed</li><li>CI green, base merged in</li><li><b>PR READY FOR REVIEW</b></li></ul>
+              </div>
+              <div class="step panel human" data-step="8">
+                <span class="n">8</span><span class="tool">Person merges</span><h3>Merge</h3>
+                <ul><li>A person reads the diff</li><li>Never the agent that wrote it</li><li>Merge → "merged" session</li></ul>
+              </div>
+              <div class="step panel" data-step="9">
+                <span class="n">9</span><span class="tool">Azure DevOps → dev</span><h3>Check on dev</h3>
+                <ul><li>Confirms deploy stage</li><li>Runs post-merge migration</li><li>Publishes printout template</li><li>Re-tests under lease</li></ul>
+              </div>
+              <div class="step panel human" data-step="10">
+                <span class="n">10</span><span class="tool">Tester confirms</span><h3>Test → Done</h3>
+                <ul><li><b>READY TO TEST IN DEV</b> + steps</li><li>or <b>NOT VERIFIED ON DEV</b></li><li>"works" → <b>DONE</b>, closed</li></ul>
+              </div>
+            </div>
+            <div class="brain panel">
+              <div class="t">Success Brain<br><span class="muted" style="font-size:.54cqw;letter-spacing:.06em">company knowledge · MCP</span><span class="live" id="brain-live"></span></div>
+              <p><b>Reads at start:</b> fix playbook, test environment, failure patterns, data knowledge. Revisions pinned.</p>
+              <p><b>Writes every session:</b> one handover page per issue with a RESUME block (state, branch, checks, next step) plus a review page.</p>
+              <p><b>Safe writes:</b> read → put back with expected revision + request id → receipt. Two sessions never overwrite each other.</p>
+            </div>
+          </div>
+
+          <!-- Right rail: protocol, labels, live links -->
+          <div class="side">
+            <div class="panel">
+              <h4>Comment protocol</h4>
+              <div class="chips">
+                <span class="chip">PICTURES</span><span class="chip">QUESTION</span><span class="chip">NEEDS A DECISION</span><span class="chip">NEEDS OK</span>
+                <span class="chip">NEEDS JENSEN</span><span class="chip">REVIEW</span><span class="chip">PR READY FOR REVIEW</span>
+                <span class="chip">READY TO TEST IN DEV</span><span class="chip">NOT VERIFIED ON DEV</span><span class="chip">DONE</span>
+              </div>
+            </div>
+            <div class="panel">
+              <h4>Labels = state</h4>
+              <div class="chips">
+                <span class="chip d">agent:devin</span><span class="chip d">devin:working</span><span class="chip d">needs-clarification</span>
+                <span class="chip d">in progress</span><span class="chip d">ready to test in dev</span><span class="chip d bad">test failed in dev</span>
+                <span class="chip p">devin:paused</span><span class="chip p">devin:urgent</span><span class="chip p">devin:skip</span>
+              </div>
+              <p style="margin-top:.6cqh" class="muted">Amber = people only. Devin never touches them.</p>
+            </div>
+            <div class="panel links">
+              <h4>Live example · Delivery #257</h4>
+              <a href="https://github.com/Success-IT/Expat-Delivery/issues/257" target="_blank" rel="noopener">Issue #257 · Driver login UI ↗</a>
+              <a href="https://github.com/Success-IT/Expat-Delivery/pull/258" target="_blank" rel="noopener">PR #258 · vehicle no. in header ↗</a>
+              <a href="https://github.com/Success-IT/Expat-Delivery/pull/263" target="_blank" rel="noopener">PR #263 · My jobs, one day at a time ↗</a>
+              <a href="https://github.com/Success-IT/Expat-Delivery/pull/264" target="_blank" rel="noopener">PR #264 · drop allocated chip ↗</a>
+              <small>Private repos: links open for the team only.</small>
+            </div>
+          </div>
+        </div>
+        <div class="footer-rule"><span>*PRs, merges, issues: GitHub, 1 Dec 2026. Sessions: Devin API, 11 Nov 2026. Check counts: repos, Dec 2026.</span><span>02 / 04</span></div>
+      </section>
+
+      <!-- 03 — What we built -->
+      <section class="slide" data-title="What we built around Devin">
+        <div class="topline"><div class="lockup"><span class="badge">02</span><span>The scaffolding</span></div><span class="slide-no">03</span></div>
+        <div class="built-head">
+          <div><div class="eyebrow">What we built so it works</div><h2 style="margin-top:.8cqh">Devin codes. We built the rest.</h2></div>
+          <div class="legend"><span><img src="public-assets/logos-microsoft-azure.svg" alt="">Azure</span><span><img src="public-assets/logos-github-icon.svg" alt="">GitHub</span><span><img src="public-assets/devin.svg" alt="">Devin</span><span><img src="public-assets/logos-microsoft-teams.svg" alt="">Microsoft Teams</span><span><img src="public-assets/lucide-brain.svg" alt="">Success Brain</span><span><img src="public-assets/lucide-network.svg" alt="">CodeGraph</span><span><img src="public-assets/lucide-flask-conical.svg" alt="">Test harness</span><span><img src="public-assets/logos-playwright.svg" alt="">Playwright</span></div>
+        </div>
+        <div class="cols">
+          <div class="col">
+            <div class="col-head"><span class="col-n">1</span><div><h3>Run the loop</h3><p>No one has to start, chase or tidy up a session.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-microsoft-azure.svg" alt="Azure"><div><h4>Dispatcher</h4><p class="what">Azure Function, every 15 min, 7 days. Next step per issue; ≤5 sessions, 2 kept for reviewers.</p><p class="why">Devin's built-in automation dropped events when full.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-microsoft-azure.svg" alt="Azure"><div><h4>Ledger</h4><p class="what">Every trigger, alert, lease and sweep recorded once.</p><p class="why">Nothing starts twice; doubles as the audit trail.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-microsoft-azure.svg" alt="Azure"><div><h4>Sweeps &amp; conflicts</h4><p class="what">Archive idle sessions, clear stale labels, re-open a ready PR that stopped merging.</p><p class="why">Stale state fixes itself on the next tick.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-microsoft-azure.svg" alt="Azure"><div><h4>Usage pause</h4><p class="what">Out of credit → pause all products, one card a day. Usage line at end of day.</p><p class="why">Cloud sessions are billed. No silent failures.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/devin.svg" alt="Devin"><div><h4>Onboard a product</h4><p class="what">Blueprint, secrets, runbooks, Teams channel, one dispatcher entry.</p><p class="why">Three products on one dispatcher.</p></div></div>
+          </div>
+          <div class="col">
+            <div class="col-head"><span class="col-n">2</span><div><h3>Give Devin context</h3><p>Every session starts with what the team knows.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/devin.svg" alt="Devin"><div><h4>Pilot prompt · v5.19</h4><p class="what">One versioned procedure: claim, clarify, size, risk, fix, prove, hand off.</p><p class="why">Behaviour changes are a reviewed PR, not a chat.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/devin.svg" alt="Devin"><div><h4>Org config</h4><p class="what">Org skills, Brain MCP over OAuth, repo blueprint VM, secrets by name.</p><p class="why">API sessions load org skills only.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/lucide-brain.svg" alt="Success Brain"><div><h4>Runbooks</h4><p class="what">Per product: fix playbook, test environment, failure patterns, data knowledge.</p><p class="why">No blank page.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/lucide-brain.svg" alt="Success Brain"><div><h4>Handover memory</h4><p class="what">RESUME block per issue, review pages, coordination board. Revision-checked writes.</p><p class="why">Next session picks up without redoing checks.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/lucide-network.svg" alt="CodeGraph"><div><h4>CodeGraph</h4><p class="what"><b>41k</b> nodes, <b>127k</b> edges, 16 products. "Who uses this component / proc?"</p><p class="why">Shared screens broke other screens.</p></div></div>
+          </div>
+          <div class="col">
+            <div class="col-head"><span class="col-n">3</span><div><h3>Prove it works</h3><p>A green build is not proof.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/devin.svg" alt="Devin"><div><h4>Two reviewers</h4><p class="what">#1 fresh child session before the PR: real-record asks, mutations, claims. #2 Devin Review on the PR.</p><p class="why">Builders grade their own work too kindly.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/lucide-flask-conical.svg" alt="Test harness"><div><h4>Verify harness</h4><p class="what"><b>2,976</b> front-end checks · <b>2,024</b> backend tests · <b>72</b> SQL contracts · <b>73</b> lints (48 gating).</p><p class="why">Two nets per bug class.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-playwright.svg" alt="Playwright"><div><h4>Test-login lease</h4><p class="what">One shared dev login; fair queue; Devin ≤30 min; a person always wins. Then screenshots.</p><p class="why">A second sign-in signs the first out.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-microsoft-azure.svg" alt="Azure"><div><h4>Deploy check</h4><p class="what">Azure DevOps read access: confirm the dev deploy before testing.</p><p class="why">Never test a build that isn't live.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-microsoft-azure.svg" alt="Azure"><div><h4>Template publish</h4><p class="what">Changed report templates to the dev store, with backup and SHA-256 readback.</p><p class="why">Printouts live outside the code deploy.</p></div></div>
+          </div>
+          <div class="col">
+            <div class="col-head"><span class="col-n">4</span><div><h3>Keep people in the loop</h3><p>Testers live in Teams, not GitHub.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-microsoft-teams.svg" alt="Microsoft Teams"><div><h4>Teams front desk</h4><p class="what"><span class="mono">@Expat Ops</span> status · open an issue · <span class="mono">#257: 1A</span>. A card per hand-off.</p><p class="why">Reply without leaving Teams.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-microsoft-teams.svg" alt="Microsoft Teams"><div><h4>Nudges &amp; digests</h4><p class="what">09:00 / 14:00 status, 18:00 end of day, "waiting on people" with @-mentions.</p><p class="why">The bottleneck moved from coding to people.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-github-icon.svg" alt="GitHub"><div><h4>Protocol + labels</h4><p class="what">Fixed comment headings and labels that people, Teams and the dispatcher all read.</p><p class="why">State lives on the issue.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/logos-github-icon.svg" alt="GitHub"><div><h4>Attachments</h4><p class="what">Teams pictures, GitHub images, PDFs and sheets copied into the session.</p><p class="why">Testers report with screenshots.</p></div></div>
+            <div class="tile panel"><img class="logo" src="public-assets/lucide-brain.svg" alt="Success Brain"><div><h4>Health check</h4><p class="what">"Any issues with Devin?" → ledger, errors, stuck issues, cost in one pass.</p><p class="why">One question, one answer.</p></div></div>
+          </div>
+        </div>
+        <div class="footer-rule"><span>Devin on the issue queue · what we built</span><span>03 / 04</span></div>
+      </section>
+
+      <!-- 04 — FAQ -->
+      <section class="slide" data-title="FAQ">
+        <div class="topline"><div class="lockup"><span class="badge">03</span><span>Questions</span></div><span class="slide-no">04</span></div>
+        <div class="eyebrow">FAQ</div><h2 style="margin-top:.8cqh">What people usually ask.</h2>
+        <div class="faq-foot">
+          <span>Connect<br>@jensenloke</span>
+          <img src="public-assets/qr-x.svg" alt="QR code for Jensen Loke on X">
+          <img src="public-assets/qr-linkedin.svg" alt="QR code for Jensen Loke on LinkedIn">
+        </div>
+        <div class="faq">
+          <div class="qa panel"><h3>Does Devin merge or touch production?</h3>
+            <p>No. A person merges every PR, never the agent that wrote it. Work targets the dev environment only.</p></div>
+          <div class="qa panel"><h3>What does it cost?</h3>
+            <p>Cloud sessions are billed per session. In October we measured about US$1.15 per dispatcher session, range $0.29–$1.97.</p>
+            <p>Review rounds are capped by risk to keep that down.</p></div>
+          <div class="qa panel"><h3>Why build a dispatcher instead of Devin's own automation?</h3>
+            <p>It dropped events when the session cap was full. Ours queues, is fair across products, and records every trigger once.</p></div>
+          <div class="qa panel"><h3>What if the fix is wrong?</h3>
+            <p>The reviewer catches most before the PR. If the tester says "broken", the issue goes to test failed in dev and Devin starts again with the handover context.</p></div>
+          <div class="qa panel"><h3>How does it know our business rules?</h3>
+            <p>Runbooks and data knowledge in Success Brain. For anything it cannot know, it asks a lettered QUESTION or NEEDS A DECISION. People choose.</p></div>
+          <div class="qa panel"><h3>Where do credentials live?</h3>
+            <p>In Devin's secret store and Azure, by name. Access, secrets and infrastructure stay with a person: that is the NEEDS JENSEN path.</p></div>
+          <div class="qa panel"><h3>How many run at once?</h3>
+            <p>Up to five issue sessions across all products, with two slots reserved for reviewer sessions. A reply mid-session is forwarded live.</p></div>
+          <div class="qa panel"><h3>What does the tester actually do?</h3>
+            <p>Writes the problem in plain words with a screenshot, answers questions with letters, and tests on dev. No Git, no prompts.</p></div>
+          <div class="qa panel"><h3>How long to add another product?</h3>
+            <p>About a day with the onboarding playbook: blueprint, secrets, runbooks, Teams channel, one dispatcher entry.</p></div>
+        </div>
+        <div class="footer-rule"><span>Devin on the issue queue · FAQ</span><span>04 / 04</span></div>
+      </section>
+    </div>
+  </main>
+
+  <nav class="controls" aria-label="Presentation controls">
+    <button type="button" id="prev" aria-label="Previous slide">←</button>
+    <span class="counter" id="counter">1 / 4</span>
+    <button type="button" id="next" aria-label="Next slide">→</button>
+    <button type="button" id="fullscreen" aria-label="Toggle fullscreen">⛶</button>
+  </nav>
+  <div class="progress" id="progress"></div>
+
+  <script>
+    (() => {
+      const slides = [...document.querySelectorAll('.slide')];
+      const counter = document.getElementById('counter');
+      const progress = document.getElementById('progress');
+      let index = Math.max(0, Math.min(slides.length - 1, (parseInt(location.hash.replace('#slide-', ''), 10) || 1) - 1));
+      function show(next, updateHash = true) {
+        index = Math.max(0, Math.min(slides.length - 1, next));
+        slides.forEach((s, i) => s.classList.toggle('active', i === index));
+        counter.textContent = `${index + 1} / ${slides.length}`;
+        progress.style.width = `${((index + 1) / slides.length) * 100}%`;
+        document.title = `${slides[index].dataset.title} — Jensen`;
+        if (updateHash) history.replaceState(null, '', `#slide-${index + 1}`);
+      }
+      document.getElementById('prev').addEventListener('click', () => show(index - 1));
+      document.getElementById('next').addEventListener('click', () => show(index + 1));
+      document.getElementById('fullscreen').addEventListener('click', async () => {
+        if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+        else await document.exitFullscreen();
+      });
+      document.addEventListener('keydown', e => {
+        if (['ArrowRight', 'PageDown'].includes(e.key) || (e.key === ' ' && !e.shiftKey)) { e.preventDefault(); show(index + 1); }
+        if (['ArrowLeft', 'PageUp'].includes(e.key) || (e.key === ' ' && e.shiftKey)) { e.preventDefault(); show(index - 1); }
+        if (e.key === 'Home') show(0);
+        if (e.key === 'End') show(slides.length - 1);
+        if (e.key.toLowerCase() === 'f') document.getElementById('fullscreen').click();
+      });
+      let t0 = null;
+      document.addEventListener('touchstart', e => { t0 = e.changedTouches[0].clientX; }, { passive: true });
+      document.addEventListener('touchend', e => {
+        if (t0 === null) return;
+        const d = e.changedTouches[0].clientX - t0;
+        if (Math.abs(d) > 50) show(index + (d < 0 ? 1 : -1));
+        t0 = null;
+      }, { passive: true });
+      if (location.search.includes('static')) document.body.classList.add('static');
+      show(index, false);
+    })();
+
+    (() => {
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || location.search.includes('static');
+      if (reduce) return;
+      document.body.classList.add('anim');
+      document.querySelectorAll('.slide').forEach(sl => sl.querySelectorAll('.tile, .qa').forEach((el, i) => el.style.setProperty('--d', i)));
+      document.querySelectorAll('.step').forEach(el => el.style.setProperty('--d', +el.dataset.step - 1));
+
+      const flowSlide = document.querySelector('.flow').closest('.slide');
+      const flow = document.querySelector('.flow');
+      const steps = [...flow.querySelectorAll('.step')].sort((a, b) => a.dataset.step - b.dataset.step);
+      const brain = flow.querySelector('.brain');
+      const brainLive = document.getElementById('brain-live');
+      const chips = [...flowSlide.querySelectorAll('.chip')];
+      const whos = [...flowSlide.querySelectorAll('.who')];
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg'); svg.classList.add('flow-svg');
+      svg.innerHTML = '<defs><filter id="glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="3" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>';
+      flow.prepend(svg);
+      const track = document.createElementNS(NS, 'path'); track.classList.add('track'); svg.append(track);
+      const fail = document.createElementNS(NS, 'path'); fail.classList.add('track', 'fail'); svg.append(fail);
+      const dot = (color, r) => { const c = document.createElementNS(NS, 'circle'); c.setAttribute('r', r); c.setAttribute('fill', color); c.setAttribute('filter', 'url(#glow)'); svg.append(c); return c; };
+      const packets = [0, 1 / 3, 2 / 3].map((o, i) => ({ o, el: dot(i ? 'rgba(76,194,255,.85)' : '#dff4ff', i ? 6 : 8) }));
+      const red = dot('#ff7a90', 8); red.style.opacity = 0;
+
+      const chipsFor = {
+        1: ['agent:devin'], 3: ['devin:working', 'PICTURES'], 4: ['QUESTION', 'needs-clarification', 'NEEDS A DECISION'],
+        5: ['in progress', 'devin:working'], 6: ['REVIEW'], 7: ['PR READY FOR REVIEW'], 8: [], 9: ['NOT VERIFIED ON DEV'],
+        10: ['READY TO TEST IN DEV', 'ready to test in dev', 'DONE']
+      };
+      const whoFor = { 4: 0, 8: 1, 10: 2 };
+      const brainFor = { 3: 'reading playbook · RESUME', 6: 'writing review page', 10: 'writing handover RESUME' };
+
+      let boxes = [], L = 0, F = 0, lap = -1, running = false, t0 = 0, failStart = -1;
+      const LAP = 16000;
+      function rel(el) { const f = flow.getBoundingClientRect(), r = el.getBoundingClientRect(); return { x: r.left - f.left, y: r.top - f.top, w: r.width, h: r.height, cx: r.left - f.left + r.width / 2, cy: r.top - f.top + r.height / 2 }; }
+      function layout() {
+        const f = flow.getBoundingClientRect(); if (!f.width) return false;
+        svg.setAttribute('viewBox', `0 0 ${f.width} ${f.height}`);
+        boxes = steps.map(rel);
+        const b = boxes, gapY = (b[4].y + b[4].h + b[5].y) / 2;
+        let d = `M ${-flow.offsetLeft * 0.15 - 20} ${b[0].cy} `;
+        for (let i = 0; i < 5; i++) d += `L ${b[i].cx} ${b[i].cy} `;
+        d += `L ${b[5].cx} ${b[5].cy} `;
+        for (let i = 6; i < 10; i++) d += `L ${b[i].cx} ${b[i].cy} `;
+        d += `L ${b[9].x - 24} ${b[9].cy}`;
+        track.setAttribute('d', d); L = track.getTotalLength();
+        fail.setAttribute('d', `M ${b[9].cx} ${b[9].cy} L ${b[9].cx} ${gapY} L ${b[4].cx} ${gapY} L ${b[4].cx} ${b[4].cy}`); F = fail.getTotalLength();
+        return true;
+      }
+      function inside(p) { return boxes.findIndex(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h); }
+      function frame(now) {
+        if (!running) return;
+        const t = (now - t0) / LAP;
+        const lit = new Set();
+        let lead = -1;
+        packets.forEach((pk, i) => {
+          const u = (t + pk.o) % 1, p = track.getPointAtLength(u * L);
+          pk.el.setAttribute('cx', p.x); pk.el.setAttribute('cy', p.y);
+          const k = inside(p); if (k >= 0) lit.add(k); if (i === 0) lead = k;
+        });
+        steps.forEach((s, k) => s.classList.toggle('lit', lit.has(k)));
+        const on = new Set(lead >= 0 ? chipsFor[lead + 1] || [] : []);
+        const thisLap = Math.floor(t);
+        if (thisLap !== lap) { lap = thisLap; if (lap % 2 === 1) failStart = -2; }
+        if (failStart === -2 && lead === 9) failStart = now;
+        if (failStart > 0) {
+          const v = (now - failStart) / 2600;
+          if (v >= 1) { failStart = -1; red.style.opacity = 0; steps[4].classList.remove('failhit'); steps[9].classList.remove('failhit'); }
+          else { const p = fail.getPointAtLength(v * F); red.setAttribute('cx', p.x); red.setAttribute('cy', p.y); red.style.opacity = 1; on.add('test failed in dev'); steps[9].classList.toggle('failhit', v < .25); steps[4].classList.toggle('failhit', v > .8); }
+        }
+        chips.forEach(c => c.classList.toggle('on', on.has(c.textContent.trim())));
+        whos.forEach((w, i) => w.classList.toggle('on', whoFor[lead + 1] === i));
+        const msg = lead >= 0 ? brainFor[lead + 1] : null;
+        brain.classList.toggle('pulse', !!msg); if (msg) brainLive.textContent = '● ' + msg;
+        requestAnimationFrame(frame);
+      }
+      function countUp() {
+        flowSlide.querySelectorAll('[data-count]').forEach(el => {
+          const end = +el.dataset.count, suf = el.dataset.suffix, start = performance.now();
+          const step = now => { const v = Math.min(1, (now - start) / 1400), e = 1 - Math.pow(1 - v, 3);
+            el.textContent = Math.round(end * e).toLocaleString('en-US') + suf; if (v < 1) requestAnimationFrame(step); };
+          requestAnimationFrame(step);
+        });
+      }
+      function sync() {
+        const active = flowSlide.classList.contains('active');
+        if (active && !running) {
+          setTimeout(() => { if (!flowSlide.classList.contains('active') || !layout()) return; running = true; t0 = performance.now(); lap = -1; requestAnimationFrame(frame); }, 900);
+          countUp();
+        }
+        if (!active && running) running = false;
+      }
+      new MutationObserver(sync).observe(flowSlide, { attributes: true, attributeFilter: ['class'] });
+      addEventListener('resize', () => { if (running) layout(); });
+      document.addEventListener('fullscreenchange', () => setTimeout(() => running && layout(), 300));
+      document.addEventListener('keydown', e => { if (e.key.toLowerCase() === 'p' && flowSlide.classList.contains('active')) { if (running) running = false; else { running = true; layout(); requestAnimationFrame(frame); } } });
+      sync();
+    })();
+  </script>
+</body>
+</html>
